@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DUO</string>
+    <string name="channel_service">Overlay connection</string>
+    <string name="channel_service_desc">Shown while DUO is ready to display your partner\'s avatar over other apps.</string>
+    <string name="channel_messages">Messages</string>
+    <string name="channel_messages_desc">New messages from your partner.</string>
+    <string name="channel_messages_quiet">Messages (quiet)</string>
+    <string name="channel_messages_quiet_desc">Keeps messages in the notification shade without a sound when the overlay already showed them.</string>
+    <string name="service_title">DUO is connected</string>
+    <string name="service_text">Your partner\'s avatar can appear over other apps</string>
+    <string name="service_stop">Stop overlay</string>
+    <string name="overlay_reply">Reply</string>
+    <string name="overlay_open">Open</string>
+    <string name="overlay_hint">Say something…</string>
+    <string name="overlay_sent">Sent</string>
+    <string name="overlay_hidden_text">💌 New message</string>
+    <string name="notif_open_chat">Open chat</string>
+    <string name="test_message">I miss you ❤️ (this is a test message from DUO)</string>
+</resources>

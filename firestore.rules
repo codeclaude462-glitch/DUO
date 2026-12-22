@@ -1,0 +1,188 @@
+rules_version = '2';
+
+// DUO security model
+//  * Nobody can list users, pairs or pairing codes. Documents can only be fetched by id.
+//  * Messages and presence are readable and writable only by the two ACTIVE members of that pair.
+//  * A stranger who learns a pairing code can only send a join request. The code's owner must approve it.
+//  * Message text is immutable. The sender may soft-delete; the recipient may only advance the receipt.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isUser(uid) { return signedIn() && request.auth.uid == uid; }
+    function pairData(pairId) { return get(/databases/$(database)/documents/pairs/$(pairId)).data; }
+    function isMember(pairId) { return signedIn() && request.auth.uid in pairData(pairId).members; }
+    function isActiveMember(pairId) { return isMember(pairId) && pairData(pairId).status == 'active'; }
+
+    function idx(v, n) { return v is int && v >= 0 && v < n; }
+    function validAvatar(a) {
+      return a is map
+        && a.keys().hasOnly(['gender', 'faceShape', 'skinTone', 'hairStyle', 'hairColor', 'eyeStyle', 'eyeColor',
+                             'eyebrows', 'expression', 'outfit', 'outfitColor', 'glasses', 'accessory', 'headSize', 'build'])
+        && a.gender in ['MALE', 'FEMALE']
+        && idx(a.faceShape, 5) && idx(a.skinTone, 8) && idx(a.hairStyle, 10) && idx(a.hairColor, 11)
+        && idx(a.eyeStyle, 6) && idx(a.eyeColor, 7) && idx(a.eyebrows, 5) && idx(a.expression, 5)
+        && idx(a.outfit, 8) && idx(a.outfitColor, 12) && idx(a.glasses, 5) && idx(a.accessory, 6)
+        && idx(a.headSize, 3) && idx(a.build, 3);
+    }
+
+    match /users/{uid} {
+      function validUser(d) {
+        return d.keys().hasOnly(['displayName', 'avatar', 'pairId', 'createdAt'])
+          && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 40
+          && (!('avatar' in d) || validAvatar(d.avatar))
+          && (!('pairId' in d) || d.pairId == null || d.pairId is string);
+      }
+
+      // You can read your own profile, and your partner's once the pair is active. No listing.
+      allow get: if isUser(uid)
+        || (signedIn() && resource.data.get('pairId', null) != null && isActiveMember(resource.data.pairId));
+      allow list: if false;
+      allow create, update: if isUser(uid) && validUser(request.resource.data);
+      allow delete: if isUser(uid);
+
+      match /tokens/{tokenId} {
+        allow read, delete: if isUser(uid);
+        allow create, update: if isUser(uid)
+          && request.resource.data.keys().hasOnly(['token', 'platform', 'updatedAt'])
+          && request.resource.data.token is string;
+      }
+
+      match /blocked/{otherUid} {
+        allow read, delete: if isUser(uid);
+        allow create, update: if isUser(uid) && request.resource.data.keys().hasOnly(['name', 'at']);
+      }
+    }
+
+    // A code can only be fetched by exact id, only while unexpired, and never listed.
+    match /pairCodes/{code} {
+      allow get: if signedIn() && request.time < resource.data.expiresAt;
+      allow list: if false;
+      allow create: if signedIn()
+        && code.matches('[A-Z2-9]{8}')
+        && request.resource.data.keys().hasOnly(['pairId', 'ownerUid', 'ownerName', 'expiresAt'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.expiresAt > request.time
+        && request.resource.data.expiresAt <= request.time + duration.value(2, 'd')
+        && getAfter(/databases/$(database)/documents/pairs/$(request.resource.data.pairId)).data.ownerUid == request.auth.uid;
+      allow update: if false;
+      allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
+    }
+
+    match /pairs/{pairId} {
+      function diffOnly(keys) {
+        return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+      }
+
+      // A stranger with the code files a join request. They cannot read the pair or touch anything else.
+      function joinRequest() {
+        return resource.data.status == 'pending'
+          && resource.data.get('joinerUid', null) == null
+          && !(request.auth.uid in resource.data.members)
+          && request.resource.data.get('joinerUid', null) == request.auth.uid
+          && diffOnly(['joinerUid', 'joinerName'])
+          && request.resource.data.joinerName is string
+          && request.resource.data.joinerName.size() > 0
+          && request.resource.data.joinerName.size() <= 40
+          && request.time < resource.data.expiresAt
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('pairId', null) == null
+          && !exists(/databases/$(database)/documents/users/$(resource.data.ownerUid)/blocked/$(request.auth.uid));
+      }
+
+      function ownerApprove() {
+        return request.auth.uid == resource.data.ownerUid
+          && resource.data.status == 'pending'
+          && resource.data.get('joinerUid', null) != null
+          && request.resource.data.status == 'active'
+          && request.resource.data.members.size() == 2
+          && request.resource.data.members.hasAll([resource.data.ownerUid, resource.data.joinerUid])
+          && diffOnly(['status', 'members', 'memberNames', 'activatedAt'])
+          && request.resource.data.activatedAt == request.time;
+      }
+
+      function ownerDecline() {
+        return request.auth.uid == resource.data.ownerUid
+          && resource.data.status == 'pending'
+          && request.resource.data.get('joinerUid', null) == null
+          && diffOnly(['joinerUid', 'joinerName']);
+      }
+
+      function joinerCancel() {
+        return request.auth.uid == resource.data.get('joinerUid', null)
+          && resource.data.status == 'pending'
+          && request.resource.data.get('joinerUid', null) == null
+          && diffOnly(['joinerUid', 'joinerName']);
+      }
+
+      function memberEnd() {
+        return request.auth.uid in resource.data.members
+          && resource.data.status in ['pending', 'active']
+          && request.resource.data.status == 'ended'
+          && request.resource.data.endedBy == request.auth.uid
+          && diffOnly(['status', 'endedBy', 'endedAt']);
+      }
+
+      allow get: if signedIn()
+        && (request.auth.uid in resource.data.members || request.auth.uid == resource.data.get('joinerUid', null));
+      allow list: if false;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['code', 'ownerUid', 'members', 'memberNames', 'status',
+                                                 'joinerUid', 'joinerName', 'createdAt', 'expiresAt'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.members == [request.auth.uid]
+        && request.resource.data.status == 'pending'
+        && request.resource.data.get('joinerUid', null) == null
+        && request.resource.data.code.matches('[A-Z2-9]{8}')
+        && request.resource.data.createdAt == request.time;
+      allow update: if signedIn() && (joinRequest() || ownerApprove() || ownerDecline() || joinerCancel() || memberEnd());
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        function senderDelete() {
+          return resource.data.senderId == request.auth.uid
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['text', 'deleted'])
+            && request.resource.data.deleted == true
+            && request.resource.data.text == '';
+        }
+        function recipientReceipt() {
+          return resource.data.senderId != request.auth.uid
+            && resource.data.status != 'read'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+            && request.resource.data.status in ['delivered', 'read'];
+        }
+
+        allow read: if isActiveMember(pairId);
+        allow create: if isActiveMember(pairId)
+          && request.resource.data.keys().hasOnly(['senderId', 'text', 'createdAt', 'status', 'mood', 'deleted',
+                                                   'replyToId', 'replyToText'])
+          && request.resource.data.keys().hasAll(['senderId', 'text', 'createdAt', 'status', 'mood', 'deleted'])
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 2000
+          && request.resource.data.createdAt == request.time
+          && request.resource.data.status == 'sent'
+          && request.resource.data.deleted == false
+          && request.resource.data.mood in ['none', 'love', 'sad', 'excited']
+          && request.resource.data.get('replyToText', '').size() <= 120;
+        allow update: if isActiveMember(pairId) && (senderDelete() || recipientReceipt());
+        allow delete: if false;
+      }
+
+      match /presence/{memberUid} {
+        allow read: if isActiveMember(pairId);
+        allow create, update: if isActiveMember(pairId)
+          && request.auth.uid == memberUid
+          && request.resource.data.keys().hasOnly(['online', 'typing', 'updatedAt'])
+          && request.resource.data.online is bool
+          && request.resource.data.typing is bool
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if false;
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "_comment": "This is NOT a working file. In the Firebase console: Project settings > Your apps > Android (package app.duo.couple) > download google-services.json and save it as app/google-services.json",
+  "project_info": { "project_number": "000000000000", "project_id": "your-project-id" },
+  "client": []
+}
