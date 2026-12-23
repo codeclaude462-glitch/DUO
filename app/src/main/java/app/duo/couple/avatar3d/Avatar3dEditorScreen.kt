@@ -407,3 +407,255 @@ private fun ChoiceRow(label: String, selected: Int, count: Int, onSelect: (Int) 
                         .size(38.dp)
                         .clip(CircleShape)
                         .background(if (active) StudioAccent else StudioSurfaceAlt)
+.clickable { onSelect(index) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "${index + 1}",
+                        color = if (active) StudioText else StudioTextMuted,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LabeledChoiceRow(label: String, selected: Int, options: List<String>, onSelect: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = StudioText)
+        Spacer(Modifier.height(6.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            options.forEachIndexed { index, title ->
+                val active = selected == index
+                Text(
+                    title,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (active) StudioText else StudioTextMuted,
+                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(if (active) StudioAccent else StudioSurfaceAlt)
+                        .clickable { onSelect(index) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColorPickerRow(label: String, selected: Int, colors: List<Color>, onSelect: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Text(label, style = MaterialTheme.typography.labelLarge, color = StudioText)
+        Spacer(Modifier.height(6.dp))
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            colors.forEachIndexed { index, color ->
+                Box(
+                    Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(color)
+                        .border(
+                            width = if (index == selected) 3.dp else 1.dp,
+                            color = if (index == selected) StudioAccent else Color.White.copy(alpha = 0.35f),
+                            shape = CircleShape,
+                        )
+                        .clickable { onSelect(index) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProportionSlider(label: String, value: Double, onValue: (Float) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(label, style = MaterialTheme.typography.labelLarge, color = StudioText)
+            Text("${"%.2f".format(value)}", style = MaterialTheme.typography.labelMedium, color = StudioTextMuted)
+        }
+        Slider(
+            value = value.toFloat(),
+            onValueChange = onValue,
+            valueRange = 0.7f..1.3f,
+            colors = SliderDefaults.colors(
+                thumbColor = StudioAccent,
+                activeTrackColor = StudioAccent,
+                inactiveTrackColor = StudioSurfaceAlt,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun FaceCameraDialog(
+    onMetrics: (FaceMetrics) -> Unit,
+    onDismiss: () -> Unit,
+    onError: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val granted = remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        granted.value = it
+        if (!it) onError("Camera permission is needed for face analysis.")
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = StudioSurface,
+        titleContentColor = StudioText,
+        textContentColor = StudioTextMuted,
+        title = { Text("Analyze your face") },
+        text = {
+            if (granted.value) {
+                Column {
+                    Text("Look straight at the camera. Landmarks stay in memory only — no photo is saved.")
+                    Spacer(Modifier.height(12.dp))
+                    CameraFacePreview(
+                        context = context,
+                        onMetrics = onMetrics,
+                        reportError = onError,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(300.dp)
+                            .clip(RoundedCornerShape(16.dp)),
+                    )
+                }
+            } else {
+                Text("Allow camera access to scan your face proportions. DUO never saves camera frames.")
+            }
+        },
+        confirmButton = {
+            if (granted.value) {
+                TextButton(onClick = onDismiss) { Text("Close", color = StudioAccent) }
+            } else {
+                TextButton(onClick = { permissionLauncher.launch(Manifest.permission.CAMERA) }) {
+                    Text("Allow camera", color = StudioAccent)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Cancel", color = StudioTextMuted) }
+        },
+    )
+}
+
+@Composable
+private fun CameraFacePreview(
+    context: Context,
+    onMetrics: (FaceMetrics) -> Unit,
+    reportError: (String) -> Unit,
+    modifier: Modifier,
+) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val mainExecutor = remember { ContextCompat.getMainExecutor(context) }
+    val previewView = remember { PreviewView(context) }
+    var imageCapture by remember { mutableStateOf<ImageCapture?>(null) }
+    val executor = remember { Executors.newSingleThreadExecutor() }
+    val analyzer = remember {
+        runCatching { FaceLandmarkerAnalyzer(context) }.getOrElse {
+            reportError(it.message ?: "Could not load the face analysis model.")
+            null
+        }
+    }
+    DisposableEffect(lifecycleOwner, analyzer) {
+        val boundProvider = AtomicReference<ProcessCameraProvider?>(null)
+        val providerFuture = ProcessCameraProvider.getInstance(context)
+        providerFuture.addListener({
+            try {
+                val provider = providerFuture.get()
+                val preview = Preview.Builder().build().also {
+                    it.setSurfaceProvider(previewView.surfaceProvider)
+                }
+                val capture = ImageCapture.Builder()
+                    .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
+                    .build()
+                provider.unbindAll()
+                provider.bindToLifecycle(
+                    lifecycleOwner,
+                    CameraSelector.DEFAULT_FRONT_CAMERA,
+                    preview,
+                    capture,
+                )
+                boundProvider.set(provider)
+                imageCapture = capture
+            } catch (failure: Exception) {
+                reportError(failure.message ?: "Could not start the camera.")
+            }
+        }, mainExecutor)
+        onDispose {
+            boundProvider.get()?.unbindAll()
+            imageCapture = null
+            analyzer?.close()
+            executor.shutdownNow()
+        }
+    }
+    Box(modifier) {
+        AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+        Button(
+            onClick = {
+                val capture = imageCapture
+                val faceAnalyzer = analyzer
+                if (capture == null || faceAnalyzer == null) {
+                    reportError("Camera is still starting. Try again in a moment.")
+                    return@Button
+                }
+                capture.takePicture(executor, object : ImageCapture.OnImageCapturedCallback() {
+                    override fun onCaptureSuccess(image: androidx.camera.core.ImageProxy) {
+                        try {
+                            val mediaImage: Image? = image.image
+                            val result = mediaImage?.let {
+                                faceAnalyzer.analyze(it, image.imageInfo.rotationDegrees)
+                            }
+                            mainExecutor.execute {
+                                if (result == null) {
+                                    reportError("No face detected. Face the camera and try again.")
+                                } else {
+                                    onMetrics(result)
+                                }
+                            }
+                        } catch (failure: Exception) {
+                            mainExecutor.execute {
+                                reportError(failure.message ?: "Face analysis failed.")
+                            }
+                        } finally {
+                            image.close()
+                        }
+                    }
+
+                    override fun onError(exception: ImageCaptureException) {
+                        mainExecutor.execute {
+                            reportError(exception.message ?: "Unable to capture an image.")
+                        }
+                    }
+                })
+            },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(10.dp),
+            enabled = imageCapture != null,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = StudioAccent,
+                contentColor = StudioText,
+            ),
+        ) {
+            Spacer(Modifier.width(4.dp))
+            Text("Capture & Analyze", fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
