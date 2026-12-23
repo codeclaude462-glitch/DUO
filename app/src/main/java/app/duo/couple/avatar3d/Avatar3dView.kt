@@ -92,10 +92,12 @@ private class Avatar3dSurface(
     private var destroyed = false
     private val lightEntities = mutableListOf<Int>()
 
-    private val frameCallback = android.view.Choreographer.FrameCallback {
-        if (!destroyed) {
-            draw(it)
-            android.view.Choreographer.getInstance().postFrameCallback(frameCallback)
+    private val frameCallback = object : android.view.Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!destroyed) {
+                draw(frameTimeNanos)
+                android.view.Choreographer.getInstance().postFrameCallback(this)
+            }
         }
     }
 
@@ -198,7 +200,9 @@ private class Avatar3dSurface(
     private fun updateCamera() {
         val horizontal = distance * cos(pitch)
         camera.lookAt(
-            horizontal * sin(yaw), 1.15 + distance * sin(pitch), horizontal * cos(yaw),
+            (horizontal * sin(yaw)).toDouble(),
+            1.15 + distance * sin(pitch),
+            (horizontal * cos(yaw)).toDouble(),
             0.0, 0.85, 0.0,
             0.0, 1.0, 0.0,
         )
@@ -210,7 +214,7 @@ private class Avatar3dSurface(
             renderer.clearOptions = Renderer.ClearOptions().apply {
                 clear = true
                 discard = true
-                clearColor = floatArrayOf(0.17f, 0.14f, 0.19f, 1.0f)
+                clearColor = doubleArrayOf(0.17, 0.14, 0.19, 1.0)
             }
             renderer.render(filamentView)
             renderer.endFrame()
@@ -380,8 +384,8 @@ private object AvatarController {
         for (entity in asset.entities) {
             val instance = renderables.getInstance(entity)
             if (instance == 0) continue
-            if (renderables.getMorphTargetBuffer(instance) == null) continue
             val names = asset.getMorphTargetNames(entity)
+            if (names.isEmpty() || renderables.getMorphTargetCount(instance) == 0) continue
             val weights = FloatArray(names.size)
             names.forEachIndexed { index, name ->
                 weights[index] = when (name.lowercase()) {
@@ -391,7 +395,7 @@ private object AvatarController {
                     else -> 0f
                 }
             }
-            renderables.setMorphWeights(instance, weights)
+            renderables.setMorphWeights(instance, weights, 0)
         }
     }
 }

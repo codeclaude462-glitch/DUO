@@ -7,6 +7,7 @@ import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.framework.image.MediaImageBuilder
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.ImageProcessingOptions
+import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.facelandmarker.FaceLandmarker
 import com.google.mediapipe.tasks.vision.facelandmarker.FaceLandmarkerResult
 import kotlin.math.atan2
@@ -17,7 +18,7 @@ class FaceLandmarkerAnalyzer(context: Context) : AutoCloseable {
         context,
         FaceLandmarker.FaceLandmarkerOptions.builder()
             .setBaseOptions(BaseOptions.builder().setModelAssetPath(MODEL_PATH).build())
-            .setRunningMode(FaceLandmarker.RunningMode.IMAGE)
+            .setRunningMode(RunningMode.IMAGE)
             .setNumFaces(1)
             .setOutputFaceBlendshapes(true)
             .setOutputFacialTransformationMatrixes(true)
