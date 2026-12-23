@@ -25,6 +25,7 @@ import app.duo.couple.ui.screens.FirebaseSetupScreen
 import app.duo.couple.ui.screens.OnboardingAvatarScreen
 import app.duo.couple.ui.screens.OverlaySettingsScreen
 import app.duo.couple.ui.screens.PairingScreen
+import app.duo.couple.ui.screens.SessionErrorScreen
 import app.duo.couple.ui.screens.PrivacyScreen
 import app.duo.couple.ui.screens.SplashScreen
 import app.duo.couple.ui.screens.WelcomeScreen
@@ -37,6 +38,7 @@ private fun stageOf(splashDone: Boolean, s: SessionState): Int = when {
     s is SessionState.SignedOut -> 2
     s is SessionState.NeedsAvatar -> 3
     s is SessionState.NeedsPairing -> 4
+    s is SessionState.SessionError -> 6
     else -> 5
 }
 
@@ -65,6 +67,9 @@ fun DuoRoot(vm: AppViewModel) {
                     2 -> SignedOutFlow(vm)
                     3 -> (cur as? SessionState.NeedsAvatar)?.let { OnboardingAvatarScreen(vm, it.uid, it.displayName) }
                     4 -> (cur as? SessionState.NeedsPairing)?.let { PairingScreen(vm, it) }
+                    6 -> (cur as? SessionState.SessionError)?.let {
+                        SessionErrorScreen(it.message, vm::retrySession)
+                    }
                     else -> (cur as? SessionState.Ready)?.let { ReadyFlow(vm, it) }
                 }
             }

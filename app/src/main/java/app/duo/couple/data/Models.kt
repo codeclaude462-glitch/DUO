@@ -86,6 +86,7 @@ sealed interface SessionState {
     data object Loading : SessionState
     data object NeedsFirebase : SessionState
     data object SignedOut : SessionState
+    data class SessionError(val message: String) : SessionState
     data class NeedsAvatar(val uid: String, val displayName: String) : SessionState
     data class NeedsPairing(val me: UserProfile, val pending: PairInfo?) : SessionState
     data class Ready(
