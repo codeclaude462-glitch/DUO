@@ -132,7 +132,7 @@ private class Avatar3dSurface(
         scene.addEntity(sun)
         lightEntities += sun
 
-        val sh = arrayOf(
+        val sh = floatArrayOf(
     0.5f, 0.5f, 0.5f,
     0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
 )
