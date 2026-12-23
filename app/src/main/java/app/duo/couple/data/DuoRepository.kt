@@ -179,7 +179,7 @@ class DuoRepository(private val context: Context, private val cache: SessionCach
                 when {
                     err != null -> Log.w(TAG, "pair listener failed for pairId=$pairId", err)
                     snap == null -> Log.w(TAG, "pair listener returned no snapshot for pairId=$pairId")
-                    !snap.exists() && (snap.metadata.isFromCache || snap.metadata.hasPendingWrites) ->
+                    !snap.exists() && (snap.metadata.isFromCache || snap.metadata.hasPendingWrites()) ->
                         trySend(PairSnapshot.Loading)
                     !snap.exists() -> trySend(PairSnapshot.Missing)
                     else -> parsePair(snap)?.let { trySend(PairSnapshot.Available(it)) }
