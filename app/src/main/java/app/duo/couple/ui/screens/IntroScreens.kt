@@ -229,6 +229,21 @@ fun FirebaseSetupScreen() {
 }
 
 @Composable
+fun SessionErrorScreen(message: String, onRetry: () -> Unit) {
+    val c = Duo.colors
+    DuoBackground {
+        Column(
+            Modifier.fillMaxSize().systemBarsPadding().padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text("Almost there", style = MaterialTheme.typography.headlineLarge, color = c.ink)
+            Text(message, style = MaterialTheme.typography.bodyLarge, color = c.inkSoft)
+            GradientButton("Try again", onRetry, Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
 fun AuthScreen(vm: AppViewModel, startInSignIn: Boolean, onBack: () -> Unit) {
     val c = Duo.colors
     var signIn by rememberSaveable { mutableStateOf(startInSignIn) }

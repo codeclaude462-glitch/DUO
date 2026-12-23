@@ -1,6 +1,7 @@
 package app.duo.couple.ui
 
 import android.app.Application
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -18,11 +19,13 @@ import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 
 /** Everything outside the chat itself: account, avatar, pairing and settings. */
 class AppViewModel(application: Application) : AndroidViewModel(application) {
@@ -52,17 +55,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         notice = null
     }
 
-    private fun launchBusy(block: suspend () -> Unit) {
+    private fun launchBusy(operation: String, block: suspend () -> Unit) {
         if (busy) return
         busy = true
         error = null
         notice = null
         viewModelScope.launch {
             try {
-                block()
+                withTimeout(OPERATION_TIMEOUT_MS) { block() }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "$operation timed out", e)
+                error = "That took too long. Check your connection and try again."
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                Log.e(TAG, "$operation failed", e)
                 error = friendly(e)
             } finally {
                 busy = false
@@ -93,11 +100,13 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ------------------------------------------------------------------ account
 
-    fun signUp(name: String, email: String, password: String) = launchBusy { repo.signUp(name, email, password) }
+    fun signUp(name: String, email: String, password: String) =
+        launchBusy("Account creation") { repo.signUp(name, email, password) }
 
-    fun signIn(email: String, password: String) = launchBusy { repo.signIn(email, password) }
+    fun signIn(email: String, password: String) =
+        launchBusy("Sign-in") { repo.signIn(email, password) }
 
-    fun resetPassword(email: String) = launchBusy {
+    fun resetPassword(email: String) = launchBusy("Password reset") {
         repo.sendPasswordReset(email)
         notice = "If an account exists for that email, a reset link is on its way."
     }
@@ -109,41 +118,46 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun deleteAccount(password: String, pair: PairInfo?) = launchBusy {
+    fun deleteAccount(password: String, pair: PairInfo?) = launchBusy("Account deletion") {
         OverlayService.stop(app)
         repo.deleteAccount(password, pair)
     }
 
     // ------------------------------------------------------------------ avatar
 
-    fun saveAvatar(uid: String, name: String, avatar: AvatarConfig, onDone: () -> Unit = {}) = launchBusy {
-        repo.saveAvatar(uid, name.trim().ifEmpty { "Me" }, avatar)
-        onDone()
-    }
+    fun saveAvatar(uid: String, name: String, avatar: AvatarConfig, onDone: () -> Unit = {}) =
+        launchBusy("Saving character") {
+            repo.saveAvatar(uid, name.trim().ifEmpty { "Me" }, avatar)
+            onDone()
+        }
+
+    fun retrySession() = repo.retrySession()
 
     // ------------------------------------------------------------------ pairing
 
-    fun createCode(me: UserProfile) = launchBusy { repo.createPair(me) }
+    fun createCode(me: UserProfile) = launchBusy("Creating pairing code") { repo.createPair(me) }
 
-    fun lookupCode(raw: String, me: String) = launchBusy { lookedUp = repo.lookupCode(raw, me) }
+    fun lookupCode(raw: String, me: String) =
+        launchBusy("Looking up pairing code") { lookedUp = repo.lookupCode(raw, me) }
 
     fun clearLookup() {
         lookedUp = null
         error = null
     }
 
-    fun requestJoin(info: CodeInfo, me: UserProfile) = launchBusy {
+    fun requestJoin(info: CodeInfo, me: UserProfile) = launchBusy("Sending pairing request") {
         repo.requestToJoin(info, me)
         lookedUp = null
     }
 
-    fun approve(pair: PairInfo) = launchBusy { repo.approveJoin(pair) }
+    fun approve(pair: PairInfo) = launchBusy("Approving pairing request") { repo.approveJoin(pair) }
 
-    fun decline(pair: PairInfo) = launchBusy { repo.declineJoin(pair.id) }
+    fun decline(pair: PairInfo) = launchBusy("Declining pairing request") { repo.declineJoin(pair.id) }
 
-    fun cancelPairing(pair: PairInfo, me: String) = launchBusy { repo.cancelPairing(pair, me) }
+    fun cancelPairing(pair: PairInfo, me: String) =
+        launchBusy("Canceling pairing request") { repo.cancelPairing(pair, me) }
 
-    fun unpair(ready: SessionState.Ready, block: Boolean) = launchBusy {
+    fun unpair(ready: SessionState.Ready, block: Boolean) = launchBusy("Unpairing") {
         OverlayService.stop(app)
         repo.unpair(ready.pair, ready.me.uid, ready.partnerUid, ready.partnerName, block)
     }
@@ -170,5 +184,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun resetOverlayPosition() {
         settings.overlayX = -1
         settings.overlayY = -1
+    }
+
+    private companion object {
+        const val TAG = "AppViewModel"
+        const val OPERATION_TIMEOUT_MS = 30_000L
     }
 }

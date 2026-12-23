@@ -16,22 +16,30 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.MetadataChanges
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
 import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -53,6 +61,7 @@ class PairingException(message: String) : Exception(message)
 class DuoRepository(private val context: Context, private val cache: SessionCache) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val clearing = AtomicBoolean(false)
+    private val sessionRetry = MutableStateFlow(0)
 
     /** False until the developer adds google-services.json. The UI shows a setup screen instead of crashing. */
     val firebaseReady: Boolean = FirebaseApp.getApps(context).isNotEmpty()
@@ -138,24 +147,89 @@ class DuoRepository(private val context: Context, private val cache: SessionCach
     fun profile(uid: String): Flow<UserProfile?> =
         documentFlow("users/$uid").map { it?.let(::parseUser) }
 
+    private fun sessionProfile(uid: String): Flow<UserProfile?> = callbackFlow {
+        val reg = db.collection("users").document(uid)
+            .addSnapshotListener(MetadataChanges.INCLUDE) { snap, err ->
+                if (err != null) {
+                    Log.e(TAG, "profile listener failed for uid=$uid", err)
+                    close(err)
+                } else {
+                    trySend(snap?.let(::parseUser))
+                }
+            }
+        awaitClose { reg.remove() }
+    }
+
+    fun retrySession() {
+        sessionRetry.value += 1
+    }
+
     private fun pairFlow(pairId: String): Flow<PairInfo?> =
         documentFlow("pairs/$pairId").map { it?.let(::parsePair) }
 
     /** The single source of truth for which screen the app should be on. */
-    val session: Flow<SessionState> = authState.flatMapLatest { user ->
-        if (user == null) {
-            flowOf(SessionState.SignedOut)
-        } else {
-            profile(user.uid).flatMapLatest { me ->
-                when {
-                    me == null -> flowOf(SessionState.Loading)
-                    me.avatar == null -> flowOf(SessionState.NeedsAvatar(me.uid, me.displayName))
-                    me.pairId == null -> flowOf(SessionState.NeedsPairing(me, null))
-                    else -> pairFlow(me.pairId).map { pair -> resolvePair(me, pair) }
+    val session: Flow<SessionState> = combine(authState, sessionRetry) { user, _ -> user }
+        .flatMapLatest { user ->
+            if (user == null) {
+                flowOf(SessionState.SignedOut)
+            } else {
+                flow {
+                    emit(SessionState.Loading)
+                    ensureUserProfile(user)
+                    emitAll(sessionProfile(user.uid).flatMapLatest { me ->
+                        when {
+                            me == null -> flowOf(
+                                SessionState.SessionError("Your Firestore profile is missing. Tap Try again to reload it."),
+                            )
+                            me.avatar == null -> flowOf(SessionState.NeedsAvatar(me.uid, me.displayName))
+                            me.pairId == null -> flowOf(SessionState.NeedsPairing(me, null))
+                            else -> pairFlow(me.pairId).map { pair -> resolvePair(me, pair) }
+                        }
+                    })
                 }
+                    .catch { e ->
+                        if (e is TimeoutCancellationException) {
+                            Log.e(TAG, "Timed out loading profile for uid=${user.uid}", e)
+                            emit(SessionState.SessionError("Loading your Firebase data timed out. Check your connection and try again."))
+                        } else if (e is kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } else {
+                            Log.e(TAG, "Could not load profile for uid=${user.uid}", e)
+                            emit(SessionState.SessionError(sessionErrorMessage(e)))
+                        }
+                    }
             }
+        }.distinctUntilChanged()
+
+    private suspend fun ensureUserProfile(user: FirebaseUser) = withTimeout(PROFILE_TIMEOUT_MS) {
+        val profileRef = db.collection("users").document(user.uid)
+        val snapshot = profileRef.get(Source.SERVER).await()
+        if (!snapshot.exists()) {
+            val name = user.displayName.orEmpty().trim().take(40).ifEmpty { "Me" }
+            profileRef.set(
+                mapOf(
+                    "displayName" to name,
+                    "pairId" to null,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                ),
+            ).await()
+            Log.i(TAG, "Initialized missing Firestore profile for uid=${user.uid}")
         }
-    }.distinctUntilChanged()
+    }
+
+    private fun sessionErrorMessage(error: Throwable): String = when (error) {
+        is FirebaseFirestoreException -> when (error.code) {
+            FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                "DUO can't read the Firestore data it needs. Publish the firestore.rules from the repository and try again."
+            FirebaseFirestoreException.Code.NOT_FOUND ->
+                "The Firestore database hasn't been created for this Firebase project yet."
+            FirebaseFirestoreException.Code.UNAVAILABLE,
+            FirebaseFirestoreException.Code.DEADLINE_EXCEEDED ->
+                "Can't reach Firestore right now. Check your connection and try again."
+            else -> "Couldn't load your Firebase data (${error.code}). Try again."
+        }
+        else -> "Couldn't initialize your Firebase profile. Check your connection and try again."
+    }
 
     private fun resolvePair(me: UserProfile, pair: PairInfo?): SessionState {
         val myAvatar = me.avatar
@@ -503,6 +577,7 @@ class DuoRepository(private val context: Context, private val cache: SessionCach
 
     private companion object {
         const val TAG = "DuoRepository"
+        const val PROFILE_TIMEOUT_MS = 20_000L
         const val MAX_TEXT = 2000
         const val CODE_TTL_MS = 24L * 60 * 60 * 1000
         const val TYPING_TTL_MS = 6_000L
