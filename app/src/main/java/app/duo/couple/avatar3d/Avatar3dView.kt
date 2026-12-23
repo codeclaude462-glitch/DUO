@@ -198,7 +198,7 @@ private class Avatar3dSurface(
         val horizontal = distance * cos(pitch)
         camera.lookAt(
             (horizontal * sin(yaw)).toDouble(),
-            1.15 + distance * sin(pitch),
+            1.15 + (distance * sin(pitch)).toDouble(),
             (horizontal * cos(yaw)).toDouble(),
             0.0,
             0.85,
