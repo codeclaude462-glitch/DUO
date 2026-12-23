@@ -49,6 +49,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var lookedUp by mutableStateOf<CodeInfo?>(null)
         private set
+    var generatedPair by mutableStateOf<PairInfo?>(null)
+        private set
 
     fun clearMessages() {
         error = null
@@ -114,7 +116,16 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun signOut() {
         viewModelScope.launch {
             OverlayService.stop(app)
-            runCatching { repo.signOut() }
+            try {
+                repo.signOut()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Sign-out failed", e)
+                error = friendly(e)
+            } finally {
+                generatedPair = null
+            }
         }
     }
 
@@ -135,7 +146,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     // ------------------------------------------------------------------ pairing
 
-    fun createCode(me: UserProfile) = launchBusy("Creating pairing code") { repo.createPair(me) }
+    fun createCode(me: UserProfile) = launchBusy("Creating pairing code") {
+        generatedPair = repo.createPair(me)
+    }
 
     fun lookupCode(raw: String, me: String) =
         launchBusy("Looking up pairing code") { lookedUp = repo.lookupCode(raw, me) }
@@ -148,14 +161,17 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun requestJoin(info: CodeInfo, me: UserProfile) = launchBusy("Sending pairing request") {
         repo.requestToJoin(info, me)
         lookedUp = null
+        generatedPair = null
     }
 
     fun approve(pair: PairInfo) = launchBusy("Approving pairing request") { repo.approveJoin(pair) }
 
     fun decline(pair: PairInfo) = launchBusy("Declining pairing request") { repo.declineJoin(pair.id) }
 
-    fun cancelPairing(pair: PairInfo, me: String) =
-        launchBusy("Canceling pairing request") { repo.cancelPairing(pair, me) }
+    fun cancelPairing(pair: PairInfo, me: String) = launchBusy("Canceling pairing request") {
+        repo.cancelPairing(pair, me)
+        if (generatedPair?.id == pair.id) generatedPair = null
+    }
 
     fun unpair(ready: SessionState.Ready, block: Boolean) = launchBusy("Unpairing") {
         OverlayService.stop(app)
@@ -164,6 +180,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     /** Called once the user is paired: registers for wake-up pushes and starts the overlay if it is enabled. */
     fun onReady() {
+        generatedPair = null
         viewModelScope.launch { runCatching { repo.registerPushToken() } }
         OverlayService.syncWithSettings(app)
     }
