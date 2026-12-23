@@ -2,6 +2,7 @@ package app.duo.couple.ui
 
 import android.app.Application
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -20,12 +21,15 @@ import app.duo.couple.data.NetworkMonitor
 import app.duo.couple.data.PartnerState
 import app.duo.couple.duo
 import app.duo.couple.push.Notifications
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.shareIn
@@ -44,7 +48,16 @@ class ChatViewModel(
     private val repo = app.repo
     private val settings = app.settings
 
-    private val source = repo.messages(pairId).shareIn(viewModelScope, SharingStarted.Eagerly, replay = 1)
+    private val messageListenerRestart = MutableStateFlow(0)
+    private val _messageError = MutableStateFlow<String?>(null)
+    val messageError: StateFlow<String?> = _messageError
+    private val source = messageListenerRestart.flatMapLatest {
+        repo.messages(pairId, onListenerError = { error ->
+            Log.e(TAG, "Unable to listen for messages pairId=$pairId uid=$me", error)
+            _messageError.value = messageListenerError(error)
+        })
+    }.onEach { _messageError.value = null }
+        .shareIn(viewModelScope, SharingStarted.Eagerly, replay = 1)
 
     /** Newest first. */
     val messages: StateFlow<List<ChatMessage>> = source.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -67,6 +80,8 @@ class ChatViewModel(
     var partnerCue by mutableStateOf<AvatarCue?>(null)
         private set
     var sendError by mutableStateOf<String?>(null)
+    var sending by mutableStateOf(false)
+        private set
 
     private val active = MutableStateFlow(false)
     private var heartbeat: Job? = null
@@ -168,13 +183,49 @@ class ChatViewModel(
 
     fun send(text: String) {
         val clean = text.trim()
-        if (clean.isEmpty()) return
+        if (clean.isEmpty() || sending) return
         stopTyping()
+        sendError = null
         myCue = AvatarCue(AvatarState.SENDING)
-        repo.sendMessage(pairId, me, clean, replyTo) { e ->
-            sendError = "Message not sent: ${e.message ?: "unknown error"}"
+        val reply = replyTo
+        sending = true
+        viewModelScope.launch {
+            try {
+                repo.sendMessage(pairId, me, clean, reply)
+                if (draft == text) draft = ""
+                if (replyTo == reply) replyTo = null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Unable to send message pairId=$pairId uid=$me", e)
+                sendError = "Message not sent: ${messageSendError(e)}"
+            } finally {
+                sending = false
+            }
         }
-        replyTo = null
+    }
+
+    fun retryMessages() {
+        _messageError.value = null
+        messageListenerRestart.value += 1
+    }
+
+    private fun messageListenerError(error: Exception): String = when ((error as? FirebaseFirestoreException)?.code) {
+        FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+            "Firestore denied access to this conversation. Check that pairing is active and the published rules match firestore.rules."
+        FirebaseFirestoreException.Code.UNAVAILABLE,
+        FirebaseFirestoreException.Code.DEADLINE_EXCEEDED ->
+            "Couldn't connect to the conversation. Check your connection and try again."
+        else -> "Couldn't load the conversation: ${error.localizedMessage ?: "unknown Firebase error"}"
+    }
+
+    private fun messageSendError(error: Exception): String = when ((error as? FirebaseFirestoreException)?.code) {
+        FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+            "Firestore denied the message. Check that pairing is active and the published rules match firestore.rules."
+        FirebaseFirestoreException.Code.UNAVAILABLE,
+        FirebaseFirestoreException.Code.DEADLINE_EXCEEDED ->
+            "Couldn't connect to send the message. Check your connection and try again."
+        else -> error.localizedMessage ?: "unknown Firebase error"
     }
 
     fun delete(m: ChatMessage) {
@@ -187,6 +238,7 @@ class ChatViewModel(
     }
 
     companion object {
+        private const val TAG = "ChatViewModel"
         private const val HEARTBEAT_MS = 25_000L
         private const val TYPING_THROTTLE_MS = 3_000L
         private const val TYPING_IDLE_MS = 4_000L

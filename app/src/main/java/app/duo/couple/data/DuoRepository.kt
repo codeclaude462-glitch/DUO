@@ -448,24 +448,46 @@ class DuoRepository(private val context: Context, private val cache: SessionCach
     private fun messagesRef(pairId: String) = db.collection("pairs").document(pairId).collection("messages")
 
     /** Newest first, including local writes that the server hasn't confirmed yet. */
-    fun messages(pairId: String, limit: Long = 300): Flow<List<ChatMessage>> = callbackFlow {
+    fun messages(
+        pairId: String,
+        limit: Long = 300,
+        onListenerError: (Exception) -> Unit = {
+            Log.e(TAG, "Message listener failed for pairId=$pairId uid=$currentUid", it)
+        },
+    ): Flow<List<ChatMessage>> = callbackFlow {
+        Log.i(TAG, "Starting message listener for pairId=$pairId uid=$currentUid")
         val reg = messagesRef(pairId)
             .orderBy("createdAt", Query.Direction.DESCENDING)
             .limit(limit)
             .addSnapshotListener(MetadataChanges.INCLUDE) { snap, err ->
-                if (err != null || snap == null) {
-                    Log.w(TAG, "messages listener: ${err?.message}")
-                } else {
-                    trySend(snap.documents.mapNotNull(::parseMessage))
+                when {
+                    err != null -> {
+                        Log.e(TAG, "Message listener failed for pairId=$pairId uid=$currentUid", err)
+                        onListenerError(err)
+                    }
+                    snap == null -> {
+                        val error = IllegalStateException("Firestore returned an empty message snapshot")
+                        Log.e(TAG, "Message listener returned no snapshot for pairId=$pairId")
+                        onListenerError(error)
+                    }
+                    else -> {
+                        val messages = snap.documents.mapNotNull(::parseMessage)
+                        Log.d(TAG, "Received ${messages.size} messages for pairId=$pairId fromCache=${snap.metadata.isFromCache}")
+                        trySend(messages)
+                    }
                 }
             }
         awaitClose { reg.remove() }
     }
 
-    /** Returns immediately. Firestore queues the write while offline and the listener shows it as pending. */
-    fun sendMessage(pairId: String, me: String, text: String, replyTo: ChatMessage?, onError: (Exception) -> Unit) {
+    /** Firestore queues the write while offline and the listener shows it as pending. */
+    suspend fun sendMessage(pairId: String, me: String, text: String, replyTo: ChatMessage?): String {
         val clean = text.trim().take(MAX_TEXT)
-        if (clean.isEmpty()) return
+        if (clean.isEmpty()) return ""
+        val authenticatedUid = currentUid
+        check(authenticatedUid != null && authenticatedUid == me) {
+            "Message sender does not match the authenticated Firebase user"
+        }
         val data = HashMap<String, Any>()
         data["senderId"] = me
         data["text"] = clean
@@ -477,7 +499,17 @@ class DuoRepository(private val context: Context, private val cache: SessionCach
             data["replyToId"] = replyTo.id
             data["replyToText"] = replyTo.text.take(120)
         }
-        messagesRef(pairId).document().set(data).addOnFailureListener(onError)
+        val messageRef = messagesRef(pairId).document()
+        try {
+            messageRef.set(data).await()
+            Log.d(TAG, "Message ${messageRef.id} committed for pairId=$pairId senderUid=$me")
+            return messageRef.id
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Message write failed for pairId=$pairId senderUid=$me", e)
+            throw e
+        }
     }
 
     /** One-shot read used when a push arrives and the overlay service is not running. */

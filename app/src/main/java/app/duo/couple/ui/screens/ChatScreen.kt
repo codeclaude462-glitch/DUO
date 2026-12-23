@@ -128,6 +128,7 @@ fun ChatScreen(
 ) {
     val c = Duo.colors
     val messages by vm.messages.collectAsStateWithLifecycle()
+    val messageError by vm.messageError.collectAsStateWithLifecycle()
     val partner by vm.partnerState.collectAsStateWithLifecycle()
     val partnerAvatar by vm.partnerAvatar.collectAsStateWithLifecycle()
     val online by vm.online.collectAsStateWithLifecycle()
@@ -282,6 +283,18 @@ fun ChatScreen(
             }
         }
 
+        AnimatedVisibility(messageError != null) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+                    .clip(RoundedCornerShape(14.dp)).background(c.surfaceAlt).padding(horizontal = 14.dp, vertical = 8.dp),
+            ) {
+                Text(messageError.orEmpty(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = vm::retryMessages) {
+                    Text("Retry", color = c.rose, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+
         vm.sendError?.let {
             Text(
                 it,
@@ -353,13 +366,12 @@ fun ChatScreen(
                     ),
                 )
                 Spacer(Modifier.width(8.dp))
-                val canSend = draft.isNotBlank()
+                val canSend = draft.isNotBlank() && !vm.sending
                 Box(
                     Modifier.size(52.dp).clip(CircleShape)
                         .background(if (canSend) c.brand else Brush.linearGradient(listOf(c.line, c.line)))
                         .clickable(enabled = canSend) {
                             vm.send(vm.draft)
-                            vm.draft = ""
                             emojiOpen = false
                         },
                     contentAlignment = Alignment.Center,
