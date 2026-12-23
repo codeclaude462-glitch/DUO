@@ -21,6 +21,7 @@ import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -60,6 +62,12 @@ class PairingException(message: String) : Exception(message)
  *   pairs/{pairId}/presence/{uid}  online, typing, updatedAt
  */
 class DuoRepository(private val context: Context, private val cache: SessionCache) {
+    private sealed interface PairSnapshot {
+        data object Loading : PairSnapshot
+        data object Missing : PairSnapshot
+        data class Available(val pair: PairInfo) : PairSnapshot
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val clearing = AtomicBoolean(false)
     private val sessionRetry = MutableStateFlow(0)
@@ -165,8 +173,21 @@ class DuoRepository(private val context: Context, private val cache: SessionCach
         sessionRetry.value += 1
     }
 
-    private fun pairFlow(pairId: String): Flow<PairInfo?> =
-        documentFlow("pairs/$pairId").map { it?.let(::parsePair) }
+    private fun pairFlow(pairId: String): Flow<PairSnapshot> = callbackFlow {
+        val reg = db.collection("pairs").document(pairId)
+            .addSnapshotListener(MetadataChanges.INCLUDE) { snap, err ->
+                when {
+                    err != null -> Log.w(TAG, "pair listener failed for pairId=$pairId", err)
+                    snap == null -> Log.w(TAG, "pair listener returned no snapshot for pairId=$pairId")
+                    !snap.exists() && (snap.metadata.isFromCache || snap.metadata.hasPendingWrites()) ->
+                        trySend(PairSnapshot.Loading)
+                    !snap.exists() -> trySend(PairSnapshot.Missing)
+                    else -> parsePair(snap)?.let { trySend(PairSnapshot.Available(it)) }
+                        ?: Log.e(TAG, "pair document is malformed for pairId=$pairId")
+                }
+            }
+        awaitClose { reg.remove() }
+    }
 
     /** The single source of truth for which screen the app should be on. */
     val session: Flow<SessionState> = combine(authState, sessionRetry) { user, _ -> user }
@@ -184,7 +205,13 @@ class DuoRepository(private val context: Context, private val cache: SessionCach
                             )
                             me.avatar == null -> flowOf(SessionState.NeedsAvatar(me.uid, me.displayName))
                             me.pairId == null -> flowOf(SessionState.NeedsPairing(me, null))
-                            else -> pairFlow(me.pairId).map { pair -> resolvePair(me, pair) }
+                            else -> pairFlow(me.pairId).mapNotNull { pairSnapshot ->
+                                when (pairSnapshot) {
+                                    PairSnapshot.Loading -> null
+                                    PairSnapshot.Missing -> resolvePair(me, null)
+                                    is PairSnapshot.Available -> resolvePair(me, pairSnapshot.pair)
+                                }
+                            }
                         }
                     })
                 }
@@ -304,7 +331,10 @@ class DuoRepository(private val context: Context, private val cache: SessionCach
                 }.await()
                 return PairInfo(pairRef.id, code, me.uid, listOf(me.uid), mapOf(me.uid to me.displayName),
                     PairStatus.PENDING, "", "", 0L)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
+                Log.w(TAG, "pair-code creation attempt failed", e)
                 lastError = e
             }
         }

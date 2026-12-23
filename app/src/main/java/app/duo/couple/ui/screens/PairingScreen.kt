@@ -65,7 +65,7 @@ fun PairingScreen(vm: AppViewModel, state: SessionState.NeedsPairing) {
     val ctx = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val me = state.me
-    val pending = state.pending
+    val pending = state.pending ?: vm.generatedPair?.takeIf { it.ownerUid == me.uid }
     var mode by rememberSaveable { mutableIntStateOf(0) } // 0 = share my code, 1 = enter a code
     var code by rememberSaveable { mutableStateOf("") }
 
