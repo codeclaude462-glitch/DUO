@@ -10,19 +10,48 @@ if (file("google-services.json").exists()) {
     apply(plugin = "com.google.gms.google-services")
 }
 
+val duoKeystoreFile = System.getenv("DUO_KEYSTORE_FILE")
+val duoStorePassword = System.getenv("DUO_STORE_PASSWORD")
+val duoKeyAlias = System.getenv("DUO_KEY_ALIAS")
+val duoKeyPassword = System.getenv("DUO_KEY_PASSWORD")
+val hasDuoSigningCredentials = listOf(
+    duoKeystoreFile,
+    duoStorePassword,
+    duoKeyAlias,
+    duoKeyPassword
+).all { !it.isNullOrBlank() }
+
 android {
     namespace = "app.duo.couple"
     compileSdk = 35
+
+    signingConfigs {
+        if (hasDuoSigningCredentials) {
+            create("duo") {
+                storeFile = file(duoKeystoreFile!!)
+                storePassword = duoStorePassword
+                keyAlias = duoKeyAlias
+                keyPassword = duoKeyPassword
+            }
+        }
+    }
 
     defaultConfig {
         applicationId = "app.duo.couple"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
     }
 
     buildTypes {
+        debug {
+            signingConfig = if (hasDuoSigningCredentials) {
+                signingConfigs.getByName("duo")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -30,7 +59,11 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasDuoSigningCredentials) {
+                signingConfigs.getByName("duo")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 

@@ -5,6 +5,7 @@ local.properties
 .idea/
 captures/
 app/google-services.json
+app/duo-release.p12
 functions/node_modules/
 *.keystore
 *.jks
