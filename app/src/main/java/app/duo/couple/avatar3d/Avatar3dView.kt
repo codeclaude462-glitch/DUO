@@ -1,6 +1,8 @@
 package app.duo.couple.avatar3d
 
 import android.content.Context
+import android.graphics.Color
+import android.util.Log
 import android.view.Choreographer
 import android.view.MotionEvent
 import android.view.SurfaceHolder
@@ -43,20 +45,24 @@ fun Avatar3dPreview(
     onModelError: (String) -> Unit = {},
 ) {
     val latestErrorHandler by rememberUpdatedState(onModelError)
-    var modelError by remember { mutableStateOf(null) }
+    var modelError by remember(config) { mutableStateOf<String?>(null) }
+
     Box(modifier) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { context ->
-                Avatar3dSurface(context) {
-                    modelError = it
-                    latestErrorHandler(it)
+                Avatar3dSurface(context) { message ->
+                    modelError = message
+                    latestErrorHandler(message)
                 }
             },
+            update = { surface ->
+                surface.applyConfig(config)
+            },
         )
-        modelError?.let {
+        modelError?.let { errorText ->
             Text(
-                it,
+                text = errorText,
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.align(Alignment.BottomCenter),
@@ -70,15 +76,16 @@ private class Avatar3dSurface(
     private val onModelError: (String) -> Unit,
 ) : SurfaceView(context), SurfaceHolder.Callback {
 
-    private val engine: Engine
-    private val renderer: Renderer
-    private val filamentView: View
-    private val scene: Scene
-    private val cameraEntity: Int
-    private val camera: Camera
-    private val assetLoader: AssetLoader
-    private val resourceLoader: ResourceLoader
-    private val materialProvider: UbershaderProvider
+    private val engine: Engine = Engine.create()
+    private val renderer: Renderer = engine.createRenderer()
+    private val scene: Scene = engine.createScene()
+    private val cameraEntity: Int = EntityManager.get().create()
+    private val camera: Camera = engine.createCamera(cameraEntity)
+    private val filamentView: View = engine.createView()
+    private val materialProvider: UbershaderProvider = UbershaderProvider(engine)
+    private val assetLoader: AssetLoader = AssetLoader(engine, materialProvider, EntityManager.get())
+    private val resourceLoader: ResourceLoader = ResourceLoader(engine)
+
     private var asset: FilamentAsset? = null
     private var swapChain: SwapChain? = null
     private var yaw = 0f
@@ -87,6 +94,7 @@ private class Avatar3dSurface(
     private var lastX = 0f
     private var lastY = 0f
     private var destroyed = false
+    private var modelLoaded = false
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
@@ -98,24 +106,21 @@ private class Avatar3dSurface(
     }
 
     init {
-        setBackgroundColor(android.graphics.Color.rgb(44, 37, 49))
+        setBackgroundColor(Color.rgb(44, 37, 49))
         holder.addCallback(this)
         isFocusable = true
-        engine = Engine.create()
-        renderer = engine.createRenderer()
-        scene = engine.createScene()
-        cameraEntity = EntityManager.get().create()
-        camera = engine.createCamera(cameraEntity)
-        filamentView = engine.createView()
+
         filamentView.scene = scene
         filamentView.camera = camera
         filamentView.blendMode = View.BlendMode.OPAQUE
-        materialProvider = UbershaderProvider(engine)
-        assetLoader = AssetLoader(engine, materialProvider, EntityManager.get())
-        resourceLoader = ResourceLoader(engine)
+
         setupSunLight()
         updateCamera()
-        loadModel()
+    }
+
+    fun applyConfig(config: Avatar3dConfig) {
+        // اربط خصائص Avatar3dConfig هنا حسب تعريف الكلاس في مشروعك (مثل الكاميرا أو الإضاءة أو اسم الملف)
+        updateCamera()
     }
 
     private fun setupSunLight() {
@@ -128,29 +133,44 @@ private class Avatar3dSurface(
         scene.addEntity(sun)
     }
 
-    private fun loadModel() {
+    private fun loadModelIfNeeded() {
+        if (modelLoaded || destroyed) return
         try {
             val bytes = context.assets.open("avatar/dev_base.glb").use { it.readBytes() }
-            val buffer = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).put(bytes)
+            val buffer = ByteBuffer.allocateDirect(bytes.size)
+                .order(ByteOrder.nativeOrder())
+                .put(bytes)
             buffer.flip()
-            val loaded = assetLoader.createAsset(buffer) ?: error("Filament could not parse the GLB model.")
+
+            val loaded = assetLoader.createAsset(buffer)
+                ?: error("Filament could not parse the GLB model.")
             asset = loaded
             resourceLoader.loadResources(loaded)
             scene.addEntities(loaded.entities)
+            modelLoaded = true
         } catch (error: Exception) {
-            android.util.Log.e("Avatar3dSurface", "Unable to load 3D avatar asset", error)
-            onModelError("3D base asset unavailable. Rebuild with the CI-downloaded dev_base.glb.")
+            Log.e("Avatar3dSurface", "Unable to load 3D avatar asset", error)
+            post {
+                onModelError("3D base asset unavailable. Rebuild with the CI-downloaded dev_base.glb.")
+            }
         }
     }
 
     override fun surfaceCreated(holder: SurfaceHolder) {
         swapChain = engine.createSwapChain(holder.surface)
+        loadModelIfNeeded()
         Choreographer.getInstance().postFrameCallback(frameCallback)
     }
 
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
         filamentView.viewport = Viewport(0, 0, width, height)
-        camera.setProjection(45.0, width.toDouble() / height.coerceAtLeast(1), 0.1, 100.0, Camera.Fov.VERTICAL)
+        camera.setProjection(
+            45.0,
+            width.toDouble() / height.coerceAtLeast(1),
+            0.1,
+            100.0,
+            Camera.Fov.VERTICAL,
+        )
     }
 
     override fun surfaceDestroyed(holder: SurfaceHolder) {
@@ -217,6 +237,7 @@ private class Avatar3dSurface(
         }
         resourceLoader.destroy()
         assetLoader.destroy()
+        materialProvider.destroyMaterials()
         materialProvider.destroy()
         engine.destroyView(filamentView)
         engine.destroyCameraComponent(cameraEntity)
