@@ -12,7 +12,8 @@ if (file("google-services.json").exists()) {
 
 android {
     namespace = "app.duo.couple"
-    compileSdk = 35
+    // Filament 1.82.0 requires API 37; targetSdk remains independent.
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "app.duo.couple"
