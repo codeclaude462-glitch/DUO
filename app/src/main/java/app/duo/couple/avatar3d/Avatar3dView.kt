@@ -132,10 +132,10 @@ private class Avatar3dSurface(
         scene.addEntity(sun)
         lightEntities += sun
 
-        val sh = floatArrayOf(
-            0.5f, 0.5f, 0.5f,
-            0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-        )
+        val sh = arrayOf(
+    0.5f, 0.5f, 0.5f,
+    0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+)
         val ambient = IndirectLight.Builder()
             .irradiance(3, sh)
             .intensity(30_000.0f)
