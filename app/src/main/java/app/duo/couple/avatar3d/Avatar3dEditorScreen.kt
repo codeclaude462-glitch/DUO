@@ -374,4 +374,32 @@ private fun CameraFacePreview(context: Context, onMetrics: (FaceMetrics) -> Unit
                     reportError("Camera is still starting. Try again in a moment.")
                     return@Button
                 }
-                capture.takePicture(executor, ob
+                capture.takePicture(executor, object : ImageCapture.OnImageCapturedCallback() {
+                    override fun onCaptureSuccess(image: androidx.camera.core.ImageProxy) {
+                        try {
+                            val mediaImage: Image? = image.image
+                            val result = mediaImage?.let { faceAnalyzer.analyze(it, image.imageInfo.rotationDegrees) }
+                            mainExecutor.execute {
+                                if (result == null) reportError("No face detected. Face the camera and try again.")
+                                else onMetrics(result)
+                            }
+                        } catch (e: Exception) {
+                            mainExecutor.execute { reportError(e.message ?: "Face analysis failed.") }
+                        } finally {
+                            image.close()
+                        }
+                    }
+                    override fun onError(exception: ImageCaptureException) {
+                        mainExecutor.execute { reportError(exception.message ?: "Unable to capture an image.") }
+                    }
+                })
+            },
+            modifier = Modifier.align(Alignment.BottomCenter).padding(10.dp),
+            enabled = imageCapture != null,
+            colors = ButtonDefaults.buttonColors(containerColor = StudioAccent, contentColor = StudioText),
+        ) {
+            Spacer(Modifier.width(4.dp))
+            Text("Capture & Analyze", fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
