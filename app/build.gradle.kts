@@ -40,8 +40,8 @@ android {
         applicationId = "app.duo.couple"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.2.0"
     }
 
     buildTypes {
@@ -120,7 +120,15 @@ dependencies {
     implementation(libs.firebase.messaging)
 
     // Filament 3D Engine
-    implementation("com.google.android.filament:filament-android:1.75.1")
+    implementation(libs.filament.android)
+    implementation(libs.filament.gltfio)
+
+    // Face analysis and camera capture
+    implementation(libs.mediapipe.tasks.vision)
+    implementation(libs.androidx.camera.core)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
 
     // Unit Tests
     testImplementation(libs.junit)

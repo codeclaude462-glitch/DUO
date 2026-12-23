@@ -80,6 +80,7 @@ data class UserProfile(
     val displayName: String,
     val avatar: AvatarConfig?,
     val pairId: String?,
+    val avatar3d: app.duo.couple.avatar3d.Avatar3dConfig? = null,
 )
 
 sealed interface SessionState {

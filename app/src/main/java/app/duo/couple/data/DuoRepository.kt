@@ -20,6 +20,7 @@ import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.messaging.FirebaseMessaging
+import app.duo.couple.avatar3d.Avatar3dConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -303,6 +304,12 @@ class DuoRepository(private val context: Context, private val cache: SessionCach
             .set(mapOf("displayName" to name.take(40), "avatar" to avatar.sanitized().toMap()), SetOptions.merge())
             .await()
         cache.myAvatar = avatar
+    }
+
+    suspend fun saveAvatar3d(uid: String, avatar: Avatar3dConfig) {
+        db.collection("users").document(uid)
+            .set(mapOf("avatar3d" to avatar.sanitized().toMap()), SetOptions.merge())
+            .await()
     }
 
     // ------------------------------------------------------------------ pairing
@@ -592,6 +599,7 @@ class DuoRepository(private val context: Context, private val cache: SessionCach
             displayName = doc.getString("displayName").orEmpty(),
             avatar = AvatarConfig.fromMap(doc.get("avatar") as? Map<*, *>),
             pairId = doc.getString("pairId"),
+            avatar3d = Avatar3dConfig.fromMap(doc.get("avatar3d") as? Map<*, *>),
         )
     }
 

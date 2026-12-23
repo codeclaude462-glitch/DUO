@@ -326,6 +326,7 @@ fun AvatarEditorScreen(
     onSave: (AvatarConfig) -> Unit,
     onBack: (() -> Unit)?,
     extraBody: @Composable () -> Unit = {},
+    extraFooter: @Composable () -> Unit = {},
 ) {
     val c = Duo.colors
     var cfg by rememberSaveable(stateSaver = AvatarConfigSaver) { mutableStateOf(initial) }
@@ -384,6 +385,7 @@ fun AvatarEditorScreen(
                     modifier = Modifier.padding(horizontal = 24.dp),
                 )
             }
+            extraFooter()
             Box(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 GradientButton(saveLabel, { onSave(cfg) }, Modifier.fillMaxWidth(), loading = saving)
             }
@@ -393,7 +395,14 @@ fun AvatarEditorScreen(
 
 /** Editing the avatar later from settings, plus the display name. */
 @Composable
-fun AvatarSettingsScreen(vm: AppViewModel, uid: String, currentName: String, current: AvatarConfig, onBack: () -> Unit) {
+fun AvatarSettingsScreen(
+    vm: AppViewModel,
+    uid: String,
+    currentName: String,
+    current: AvatarConfig,
+    onBack: () -> Unit,
+    onOpen3d: () -> Unit,
+) {
     var name by rememberSaveable { mutableStateOf(currentName) }
     AvatarEditorScreen(
         initial = current,
@@ -406,6 +415,9 @@ fun AvatarSettingsScreen(vm: AppViewModel, uid: String, currentName: String, cur
         extraBody = {
             SectionLabel("Display name")
             DuoField(name, { name = it.take(40) }, "Name your partner sees", capitalization = KeyboardCapitalization.Words)
+        },
+        extraFooter = {
+            androidx.compose.material3.TextButton(onClick = onOpen3d) { Text("Open 3D avatar studio") }
         },
     )
 }

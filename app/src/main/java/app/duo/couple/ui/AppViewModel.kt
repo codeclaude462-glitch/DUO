@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.duo.couple.data.AvatarConfig
+import app.duo.couple.avatar3d.Avatar3dConfig
 import app.duo.couple.data.CodeInfo
 import app.duo.couple.data.PairInfo
 import app.duo.couple.data.PairingException
@@ -139,6 +140,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun saveAvatar(uid: String, name: String, avatar: AvatarConfig, onDone: () -> Unit = {}) =
         launchBusy("Saving character") {
             repo.saveAvatar(uid, name.trim().ifEmpty { "Me" }, avatar)
+            onDone()
+        }
+
+    fun saveAvatar3d(uid: String, avatar: Avatar3dConfig, onDone: () -> Unit = {}) =
+        launchBusy("Saving 3D avatar") {
+            repo.saveAvatar3d(uid, avatar)
             onDone()
         }
 
