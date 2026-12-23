@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "85992518502",
+    "project_id": "duoo-e2ae3",
+    "storage_bucket": "duoo-e2ae3.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:85992518502:android:ed812e482c78be83c4cea7",
+        "android_client_info": {
+          "package_name": "app.duo.couple"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDjdtI5pqXdA0WHMRYzi5CnJePo62RhLVU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
