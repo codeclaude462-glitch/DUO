@@ -149,7 +149,7 @@ fun WelcomeScreen(onStart: () -> Unit, onSignIn: () -> Unit) {
                     AvatarCanvas(he, Modifier.weight(1f).fillMaxHeight(), state = stateHe, cue = cueHe)
                     AvatarCanvas(she, Modifier.weight(1f).fillMaxHeight(), cue = cueShe)
                 }
-                AnimatedVisibility(
+                androidx.compose.animation.AnimatedVisibility(
                     visible = bubble,
                     modifier = Modifier.align(Alignment.TopEnd).padding(top = 28.dp, end = 20.dp),
                     enter = scaleIn(spring(dampingRatio = 0.5f)) + fadeIn(),
