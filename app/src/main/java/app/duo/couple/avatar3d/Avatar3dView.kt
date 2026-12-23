@@ -6,22 +6,23 @@ import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import com.google.android.filament.Camera
 import com.google.android.filament.Colors
 import com.google.android.filament.Engine
+import com.google.android.filament.IndirectLight
 import com.google.android.filament.LightManager
 import com.google.android.filament.MaterialInstance
 import com.google.android.filament.Renderer
@@ -47,14 +48,16 @@ fun Avatar3dPreview(
     onModelError: (String) -> Unit = {},
 ) {
     val latestErrorHandler by rememberUpdatedState(onModelError)
-    var modelError by remember { mutableStateOf<String?>(null) }
+    var modelError by remember { mutableStateOf(null) }
     Box(modifier) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
-            factory = { context -> Avatar3dSurface(context, config) {
-                modelError = it
-                latestErrorHandler(it)
-            } },
+            factory = { context ->
+                Avatar3dSurface(context, config) {
+                    modelError = it
+                    latestErrorHandler(it)
+                }
+            },
             update = { it.updateConfig(config) },
         )
         modelError?.let {
@@ -72,8 +75,8 @@ private class Avatar3dSurface(
     context: Context,
     initialConfig: Avatar3dConfig,
     private val onModelError: (String) -> Unit,
-) : SurfaceView(context),
-    SurfaceHolder.Callback {
+) : SurfaceView(context), SurfaceHolder.Callback {
+
     private val engine: Engine
     private val renderer: Renderer
     private val filamentView: View
@@ -84,6 +87,7 @@ private class Avatar3dSurface(
     private val resourceLoader: ResourceLoader
     private val materialProvider: UbershaderProvider
     private var asset: FilamentAsset? = null
+    private var indirectLight: IndirectLight? = null
     private var swapChain: SwapChain? = null
     private var config = initialConfig
     private var yaw = 0f
@@ -101,29 +105,40 @@ private class Avatar3dSurface(
         }
     }
 
-    private val scaleDetector = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
-        override fun onScale(detector: ScaleGestureDetector): Boolean {
-            distance = (distance / detector.scaleFactor).coerceIn(1.7f, 7f)
-            updateCamera()
-            return true
-        }
-    })
-    private val gestureDetector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
-        override fun onDown(event: MotionEvent) = true
-        override fun onScroll(first: MotionEvent?, current: MotionEvent, dx: Float, dy: Float): Boolean {
-            yaw -= dx * 0.008f
-            pitch = (pitch + dy * 0.006f).coerceIn(-1.1f, 1.1f)
-            updateCamera()
-            return true
-        }
-    })
+    private val scaleDetector = ScaleGestureDetector(
+        context,
+        object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                distance = (distance / detector.scaleFactor).coerceIn(1.7f, 7f)
+                updateCamera()
+                return true
+            }
+        },
+    )
+
+    private val gestureDetector = GestureDetector(
+        context,
+        object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(event: MotionEvent) = true
+            override fun onScroll(
+                first: MotionEvent?,
+                current: MotionEvent,
+                dx: Float,
+                dy: Float,
+            ): Boolean {
+                yaw -= dx * 0.008f
+                pitch = (pitch + dy * 0.006f).coerceIn(-1.1f, 1.1f)
+                updateCamera()
+                return true
+            }
+        },
+    )
 
     init {
         Gltfio.init()
         setBackgroundColor(android.graphics.Color.rgb(44, 37, 49))
         holder.addCallback(this)
         isFocusable = true
-
         engine = Engine.create()
         renderer = engine.createRenderer()
         scene = engine.createScene()
@@ -156,6 +171,17 @@ private class Avatar3dSurface(
             .build(engine, sun)
         scene.addEntity(sun)
         lightEntities += sun
+
+        val sh = floatArrayOf(
+            0.5f, 0.5f, 0.5f,
+            0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+        )
+        val ambient = IndirectLight.Builder()
+            .irradiance(3, sh)
+            .intensity(30_000.0f)
+            .build(engine)
+        scene.indirectLight = ambient
+        indirectLight = ambient
     }
 
     private fun loadModel() {
@@ -163,8 +189,7 @@ private class Avatar3dSurface(
             val bytes = context.assets.open(MODEL_PATH).use { it.readBytes() }
             val buffer = ByteBuffer.allocateDirect(bytes.size).order(ByteOrder.nativeOrder()).put(bytes)
             buffer.flip()
-            val loaded = assetLoader.createAsset(buffer)
-                ?: error("Filament could not parse the GLB model.")
+            val loaded = assetLoader.createAsset(buffer) ?: error("Filament could not parse the GLB model.")
             asset = loaded
             resourceLoader.loadResources(loaded)
             scene.addEntities(loaded.entities)
@@ -203,8 +228,12 @@ private class Avatar3dSurface(
             (horizontal * sin(yaw)).toDouble(),
             1.15 + distance * sin(pitch),
             (horizontal * cos(yaw)).toDouble(),
-            0.0, 0.85, 0.0,
-            0.0, 1.0, 0.0,
+            0.0,
+            0.85,
+            0.0,
+            0.0,
+            1.0,
+            0.0,
         )
     }
 
@@ -226,6 +255,8 @@ private class Avatar3dSurface(
         android.view.Choreographer.getInstance().removeFrameCallback(frameCallback)
         swapChain?.let(engine::destroySwapChain)
         swapChain = null
+        indirectLight?.let(engine::destroyIndirectLight)
+        indirectLight = null
         asset?.let {
             scene.removeEntities(it.entities)
             assetLoader.destroyAsset(it)
@@ -389,9 +420,11 @@ private object AvatarController {
             val weights = FloatArray(names.size)
             names.forEachIndexed { index, name ->
                 weights[index] = when (name.lowercase()) {
-                    "smile", "mouth_smile" -> if (config.expression == 1) 0.65f else 0f
-                    "blink", "eyes_blink" -> if (config.expression == 2) 0.8f else 0f
-                    "mouth_open" -> if (config.expression == 3) 0.35f else 0f
+                    "smile", "mouth_smile" -> if (config.expression == 1) 1f else 0f
+                    "frown", "mouth_frown" -> if (config.expression == 2) 1f else 0f
+                    "surprise", "mouth_surprise" -> if (config.expression == 3) 1f else 0f
+                    "wink" -> if (config.expression == 4) 1f else 0f
+                    "closed", "eyes_closed" -> if (config.expression == 5) 1f else 0f
                     else -> 0f
                 }
             }
