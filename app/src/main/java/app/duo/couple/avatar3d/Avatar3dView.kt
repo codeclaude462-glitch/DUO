@@ -21,7 +21,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.google.android.filament.Camera
 import com.google.android.filament.Engine
 import com.google.android.filament.EntityManager
-import com.google.android.filament.IndirectLight
 import com.google.android.filament.LightManager
 import com.google.android.filament.Renderer
 import com.google.android.filament.Scene
@@ -81,7 +80,6 @@ private class Avatar3dSurface(
     private val resourceLoader: ResourceLoader
     private val materialProvider: UbershaderProvider
     private var asset: FilamentAsset? = null
-    private var indirectLight: IndirectLight? = null
     private var swapChain: SwapChain? = null
     private var yaw = 0f
     private var pitch = 0f
@@ -89,7 +87,6 @@ private class Avatar3dSurface(
     private var lastX = 0f
     private var lastY = 0f
     private var destroyed = false
-    private val lightEntities = mutableListOf<Int>()
 
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
@@ -116,32 +113,19 @@ private class Avatar3dSurface(
         materialProvider = UbershaderProvider(engine)
         assetLoader = AssetLoader(engine, materialProvider, EntityManager.get())
         resourceLoader = ResourceLoader(engine)
-        configureLighting()
+        setupSunLight()
         updateCamera()
         loadModel()
     }
 
-    private fun configureLighting() {
+    private fun setupSunLight() {
         val sun = EntityManager.get().create()
         LightManager.Builder(LightManager.Type.SUN)
             .color(1.0f, 0.94f, 0.86f)
             .intensity(100_000.0f)
             .direction(0.0f, -0.5f, -1.0f)
-            .castShadows(true)
             .build(engine, sun)
         scene.addEntity(sun)
-        lightEntities += sun
-
-        val sh = floatArrayOf(
-    0.5f, 0.5f, 0.5f,
-    0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
-)
-        val ambient = IndirectLight.Builder()
-            .irradiance(3, sh)
-            .intensity(30_000.0f)
-            .build(engine)
-        scene.indirectLight = ambient
-        indirectLight = ambient
     }
 
     private fun loadModel() {
@@ -227,15 +211,9 @@ private class Avatar3dSurface(
         Choreographer.getInstance().removeFrameCallback(frameCallback)
         swapChain?.let(engine::destroySwapChain)
         swapChain = null
-        indirectLight?.let(engine::destroyIndirectLight)
-        indirectLight = null
         asset?.let {
             scene.removeEntities(it.entities)
             assetLoader.destroyAsset(it)
-        }
-        lightEntities.forEach {
-            engine.lightManager.destroy(it)
-            EntityManager.get().destroy(it)
         }
         resourceLoader.destroy()
         assetLoader.destroy()
