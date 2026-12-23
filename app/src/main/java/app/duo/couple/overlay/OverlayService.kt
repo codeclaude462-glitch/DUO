@@ -24,6 +24,7 @@ import app.duo.couple.data.SessionState
 import app.duo.couple.duo
 import app.duo.couple.push.Notifications
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -212,7 +213,15 @@ class OverlayService : Service(), OverlayActions {
     override fun onQuickReply(text: String) {
         val pairId = activePairId ?: return
         val me = activeMe ?: return
-        app.repo.sendMessage(pairId, me, text, null) { Log.w(TAG, "quick reply failed: ${it.message}") }
+        scope.launch {
+            try {
+                app.repo.sendMessage(pairId, me, text, null)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Quick reply failed for pairId=$pairId uid=$me", e)
+            }
+        }
         onMarkRead()
     }
 
