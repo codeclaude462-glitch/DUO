@@ -1,6 +1,7 @@
 
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
 }
 
@@ -11,8 +12,7 @@ if (file("google-services.json").exists()) {
 
 android {
     namespace = "app.duo.couple"
-    // Filament 1.82.0 requires API 37; targetSdk remains independent.
-    compileSdk = 37
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "app.duo.couple"
@@ -39,6 +39,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
     buildFeatures {
         compose = true
     }
@@ -52,12 +56,6 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
-    }
-}
-
-kotlin {
-    compilerOptions {
-        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
 }
 
@@ -89,7 +87,7 @@ dependencies {
     implementation(libs.firebase.messaging)
 
     // Filament 3D Engine
-    implementation("com.google.android.filament:filament-android:1.82.0")
+    implementation("com.google.android.filament:filament-android:1.75.1")
 
     // Unit Tests
     testImplementation(libs.junit)
