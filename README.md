@@ -34,6 +34,7 @@ If the first Gradle sync reports an error, send it back and it will be a quick f
 | Avatar editor: gender, face, skin, hair + color, eyes + color, brows, expression, outfit + color, glasses, accessories, proportions, live preview | `ui/screens/AvatarScreens.kt` |
 | 10 animation states: idle, typing, sending, received, love, sad, excited, sleeping, walking, error | `avatar/AvatarMotion.kt`, `AvatarRenderer.kt`, `AvatarEffects.kt` |
 | Avatars sync between phones (a ~200-byte config in Firestore, drawn by the same renderer on both) | `data/AvatarConfig.kt` |
+| Experimental 3D avatar editor, face-analysis suggestions, and live two-person Filament stage | `avatar3d`, `ui/screens/CoupleStageScreen.kt`, [3D asset contract](docs/avatar3d.md) |
 | Chat: text, emoji, timestamps, sent/delivered/read, typing, online, history, reply, delete, notifications | `data/DuoRepository.kt`, `ui/ChatViewModel.kt`, `ui/screens/ChatScreen.kt` |
 | Pairing: code → requester sees the name → request → owner approves; unpair; block | `PairingScreen.kt`, `DuoRepository.kt`, `firestore.rules` |
 | Dark and light themes, onboarding, settings (avatar, overlay, privacy) | `ui/theme`, `ui/screens` |
@@ -43,6 +44,11 @@ If the first Gradle sync reports an error, send it back and it will be a quick f
 Lottie/Rive would need one file per combination or heavy runtime recoloring. DUO instead draws the character
 from its 15 parameters with `android.graphics` (no asset files, tiny, fast on low-end phones), and the overlay
 uses plain Android views so no Compose is needed inside a Service.
+
+The optional 3D editor is a separate foundation and does not replace the procedural renderer used by the
+overlay or thumbnails. MediaPipe only measures facial landmarks/blendshapes and suggests stylized settings;
+it does not generate a complete Bitmoji. A more faithful appearance requires a Blender GLB asset with the
+named nodes/materials/morph targets described in [docs/avatar3d.md](docs/avatar3d.md).
 
 ---
 

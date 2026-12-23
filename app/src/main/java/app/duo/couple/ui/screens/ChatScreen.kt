@@ -122,6 +122,7 @@ fun ChatScreen(
     settings: AppSettings,
     unpairing: Boolean,
     onOpenAvatar: () -> Unit,
+    onOpenCoupleStage: () -> Unit,
     onOpenOverlay: () -> Unit,
     onOpenPrivacy: () -> Unit,
     onUnpair: (block: Boolean) -> Unit,
@@ -185,6 +186,11 @@ fun ChatScreen(
                         text = { Text("My character") },
                         leadingIcon = { Icon(Icons.Rounded.Face, null) },
                         onClick = { menuOpen = false; onOpenAvatar() },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("3D couple stage") },
+                        leadingIcon = { Icon(Icons.Rounded.Face, null) },
+                        onClick = { menuOpen = false; onOpenCoupleStage() },
                     )
                     DropdownMenuItem(
                         text = { Text("Floating overlay") },

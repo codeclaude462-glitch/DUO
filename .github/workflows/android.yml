@@ -38,6 +38,16 @@ jobs:
           yes 2>/dev/null | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-35" "build-tools;35.0.0"
 
+      - name: Download avatar runtime assets
+        run: |
+          mkdir -p app/src/main/assets/mediapipe app/src/main/assets/avatar
+          curl --fail --location --retry 3 \
+            https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task \
+            --output app/src/main/assets/mediapipe/face_landmarker.task
+          curl --fail --location --retry 3 \
+            https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Assets/main/Models/CesiumMan/glTF-Binary/CesiumMan.glb \
+            --output app/src/main/assets/avatar/dev_base.glb
+
       - name: Resolve dependencies
         run: ./gradlew :app:dependencies --no-daemon --stacktrace
 

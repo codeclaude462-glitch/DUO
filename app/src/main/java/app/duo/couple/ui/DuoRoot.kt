@@ -21,6 +21,9 @@ import app.duo.couple.data.SessionState
 import app.duo.couple.ui.screens.AuthScreen
 import app.duo.couple.ui.screens.AvatarSettingsScreen
 import app.duo.couple.ui.screens.ChatScreen
+import app.duo.couple.ui.screens.CoupleStageScreen
+import app.duo.couple.avatar3d.Avatar3dEditorScreen
+import app.duo.couple.avatar3d.Avatar3dConfig
 import app.duo.couple.ui.screens.FirebaseSetupScreen
 import app.duo.couple.ui.screens.OnboardingAvatarScreen
 import app.duo.couple.ui.screens.OverlaySettingsScreen
@@ -91,7 +94,7 @@ private fun SignedOutFlow(vm: AppViewModel) {
     }
 }
 
-private enum class Route { HOME, AVATAR, OVERLAY, PRIVACY }
+private enum class Route { HOME, AVATAR, AVATAR3D, COUPLE_STAGE, OVERLAY, PRIVACY }
 
 @Composable
 private fun ReadyFlow(vm: AppViewModel, ready: SessionState.Ready) {
@@ -100,8 +103,11 @@ private fun ReadyFlow(vm: AppViewModel, ready: SessionState.Ready) {
         key = "chat-${ready.pair.id}",
         factory = ChatViewModel.factory(ready.me.uid, ready.pair.id, ready.partnerUid, ready.partnerName),
     )
+    val partnerAvatar3d by chat.partnerAvatar3d.collectAsStateWithLifecycle()
     LaunchedEffect(ready.pair.id) { vm.onReady() }
-    BackHandler(enabled = route != Route.HOME) { route = Route.HOME }
+    BackHandler(enabled = route != Route.HOME) {
+        route = if (route == Route.AVATAR3D) Route.AVATAR else Route.HOME
+    }
 
     when (route) {
         Route.HOME -> ChatScreen(
@@ -110,12 +116,29 @@ private fun ReadyFlow(vm: AppViewModel, ready: SessionState.Ready) {
             settings = vm.settings,
             unpairing = vm.busy,
             onOpenAvatar = { route = Route.AVATAR },
+            onOpenCoupleStage = { route = Route.COUPLE_STAGE },
             onOpenOverlay = { route = Route.OVERLAY },
             onOpenPrivacy = { route = Route.PRIVACY },
             onUnpair = { block -> vm.unpair(ready, block) },
         )
         Route.AVATAR -> AvatarSettingsScreen(
             vm, ready.me.uid, ready.me.displayName, ready.me.avatar ?: AvatarConfig(),
+            onBack = { route = Route.HOME },
+            onOpen3d = { route = Route.AVATAR3D },
+        )
+        Route.AVATAR3D -> Avatar3dEditorScreen(
+            uid = ready.me.uid,
+            initial = ready.me.avatar3d ?: Avatar3dConfig(),
+            onBack = { route = Route.AVATAR },
+            onSave = { avatar -> vm.saveAvatar3d(ready.me.uid, avatar) { route = Route.AVATAR } },
+            saving = vm.busy,
+            error = vm.error,
+        )
+        Route.COUPLE_STAGE -> CoupleStageScreen(
+            myName = ready.me.displayName,
+            partnerName = ready.partnerName,
+            mine = ready.me.avatar3d,
+            partner = partnerAvatar3d,
             onBack = { route = Route.HOME },
         )
         Route.OVERLAY -> OverlaySettingsScreen(vm, ready.partnerName) { route = Route.HOME }

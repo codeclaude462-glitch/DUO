@@ -14,6 +14,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import app.duo.couple.avatar.AvatarCue
 import app.duo.couple.avatar.AvatarState
 import app.duo.couple.data.AvatarConfig
+import app.duo.couple.avatar3d.Avatar3dConfig
 import app.duo.couple.data.ChatMessage
 import app.duo.couple.data.MessageStatus
 import app.duo.couple.data.Mood
@@ -69,6 +70,10 @@ class ChatViewModel(
         .map { it?.avatar }
         .onEach { if (it != null) app.cache.partnerAvatar = it }
         .stateIn(viewModelScope, SharingStarted.Eagerly, app.cache.partnerAvatar)
+
+    val partnerAvatar3d: StateFlow<Avatar3dConfig?> = repo.profile(partnerUid)
+        .map { it?.avatar3d }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     val online: StateFlow<Boolean> = NetworkMonitor(application).online
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
