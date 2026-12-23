@@ -135,7 +135,7 @@ private class Avatar3dSurface(
     )
 
     init {
-        Gltfio.init()
+        
         setBackgroundColor(android.graphics.Color.rgb(44, 37, 49))
         holder.addCallback(this)
         isFocusable = true
