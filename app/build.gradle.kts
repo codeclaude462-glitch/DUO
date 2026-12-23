@@ -87,7 +87,7 @@ dependencies {
     implementation(libs.firebase.messaging)
 
     // Filament 3D Engine
-    implementation("com.google.android.filament:filament-android:1.82.0")
+    implementation("com.google.android.filament:filament-android:1.75.1")
 
     // Unit Tests
     testImplementation(libs.junit)
